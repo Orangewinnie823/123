@@ -1,0 +1,851 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+    <title>校園戰災韌性系統 MVP</title>
+    <!-- 載入 FontAwesome 圖示 -->
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <!-- 載入 Leaflet 互動地圖套件 -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <style>
+        :root {
+            --primary: #0b3471; --bg: #f4f5f7;
+            --safe: #1e8e3e; --safe-bg: #e6f4ea;
+            --help: #f9ab00; --help-bg: #fef7e0;
+            --assist: #d93025; --assist-bg: #fce8e6;
+            --trapped: #9334e6; --trapped-bg: #f3e8fd;
+        }
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+        
+        /* 電腦端模擬器外殼設定 */
+        body { display: flex; justify-content: center; align-items: center; min-height: 100vh; background: #cbd5e1; }
+        #mobile-simulator { 
+            width: 375px; height: 812px; background: var(--bg); border-radius: 40px; 
+            box-shadow: 0 25px 50px -12px rgba(0,0,0,0.5); border: 8px solid #1f2937; 
+            display: flex; flex-direction: column; position: relative; overflow: hidden; 
+        }
+
+        .status-bar { height: 44px; background: transparent; position:absolute; top:0; width:100%; display: flex; justify-content: space-between; align-items: center; padding: 0 20px; font-size: 14px; font-weight: bold; z-index: 50; }
+        .status-icons { display: flex; gap: 5px; }
+
+        .screen { display: none; flex: 1; flex-direction: column; background: var(--bg); height: 100%; position: relative; }
+        .screen.active { display: flex; animation: fadeIn 0.3s ease; }
+        @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+
+        #screen-login { background: white; }
+        #screen-login .status-bar { color: #333; }
+        .login-box { padding: 60px 20px 20px; text-align: center; display: flex; flex-direction: column; justify-content: center; height: 100%; }
+        .logo-icon { font-size: 60px; color: var(--primary); margin-bottom: 20px; }
+        .login-box p { color: #666; font-size: 14px; margin: 10px 0 30px; }
+        .btn-role { width: 100%; padding: 15px; border: none; border-radius: 12px; margin-bottom: 12px; font-size: 15px; font-weight: bold; color: white; cursor: pointer; transition: transform 0.1s; display: flex; justify-content: center; align-items: center; gap: 8px;}
+        .btn-role:active { transform: scale(0.96); }
+        .btn-role.student { background: var(--primary); }
+        .btn-role.squad { background: var(--safe); }
+        .btn-role.command { background: var(--assist); }
+        .btn-reset { margin-top: 20px; padding: 12px; background: #f1f5f9; border: none; color: #64748b; font-weight:bold; border-radius: 8px; cursor: pointer; }
+
+        .top-header { padding: 50px 20px 15px; display: flex; justify-content: space-between; align-items: center; font-weight: bold; color: #333; background: white; transition: background 0.3s, color 0.3s; border-bottom: 1px solid #eee;}
+        .top-header.blue-theme { background: var(--primary); color: white; border-bottom: none;}
+        .top-header.blue-theme + .status-bar { color: white !important; }
+        .content-area { flex: 1; overflow-y: auto; padding-bottom: 70px; }
+        .tab-content { display: none; }
+        .tab-content.active { display: block; animation: slideUp 0.3s ease; }
+        .role-view { display: none; }
+        .role-view.active { display: block; }
+        @keyframes slideUp { from { transform: translateY(10px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+
+        .alert-banner { padding: 12px 20px; font-weight: bold; font-size: 14px; display:flex; align-items:center; justify-content: space-between;}
+        .alert-banner.yellow { background: #fbbc04; color:#000; }
+        .alert-banner.red { background: var(--assist); color: white; justify-content:center;}
+        .section-title { padding: 15px 20px 8px; font-weight: bold; color: #333; font-size: 14px; }
+
+        .report-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 5px 20px 10px; }
+        .report-card { padding: 22px 10px; text-align: center; border-radius: 16px; font-weight: bold; cursor: pointer; display: flex; flex-direction: column; gap: 10px; border: 2px solid transparent; transition: all 0.2s; box-shadow: 0 2px 5px rgba(0,0,0,0.05);}
+        .report-card i { font-size: 28px; }
+        .report-card.safe { background: var(--safe-bg); color: var(--safe); }
+        .report-card.help { background: var(--help-bg); color: var(--help); }
+        .report-card.assist { background: var(--assist-bg); color: var(--assist); }
+        .report-card.trapped { background: var(--trapped-bg); color: var(--trapped); }
+
+        .list-container { background: white; margin: 10px 20px; border-radius: 12px; box-shadow: 0 2px 5px rgba(0,0,0,0.05); overflow:hidden;}
+        .list-item { display: flex; align-items: center; gap: 12px; padding: 15px; border-bottom: 1px solid #eee; cursor:pointer;}
+        .list-item:active { background: #f9f9f9; }
+        .list-item:last-child { border-bottom: none; }
+        .list-icon { width: 30px; text-align: center; font-size: 18px; }
+        .list-text { flex: 1; }
+        .list-text .title { font-weight: bold; font-size: 14px; color: #333; margin-bottom:3px;}
+        .list-text .desc { font-size: 12px; color: #666; line-height:1.3;}
+        .arrow { color: #ccc; font-size: 12px; }
+
+        .mission-status { padding: 15px 20px 5px; color: var(--safe); font-weight: bold; }
+        .task-card { background: white; margin: 10px 20px 15px; padding: 15px; border-radius: 12px; box-shadow: 0 2px 5px rgba(0,0,0,0.05); }
+        .task-title { font-weight: bold; color: var(--primary); margin-bottom: 10px; font-size:15px; }
+        .task-detail { display: flex; align-items:center; gap:8px; font-size:13px; color:#555; margin-bottom:6px; }
+        .task-detail i { width:16px; text-align:center; color:#999;}
+        .step-item { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; font-size: 13px; cursor: pointer; color:#333;}
+        .step-item.checked { color: #999; text-decoration: line-through; }
+        .checkbox { width: 20px; height: 20px; border: 2px solid #ccc; border-radius: 50%; display: flex; justify-content: center; align-items: center; color: transparent; font-size: 10px; }
+        .step-item.checked .checkbox { background: var(--safe); border-color: var(--safe); color: white; }
+        .action-btn { flex: 1; padding: 12px; border: none; border-radius: 8px; font-weight: bold; color: white; cursor: pointer; width:100%; display:flex; justify-content:center; align-items:center; gap:6px;}
+        .action-btn:active { opacity:0.8; }
+        .safe-bg { background: var(--safe); } .trapped-bg { background: var(--assist); } .primary-bg { background: var(--primary); }
+
+        .dash-grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; padding: 15px 20px; }
+        .stat-card { background: white; padding: 12px 5px; text-align: center; border-radius: 10px; box-shadow: 0 2px 5px rgba(0,0,0,0.05); }
+        .stat-card .label { font-size: 11px; color: #666; margin-bottom: 5px; }
+        .stat-card .val { font-size: 18px; font-weight: bold; border-bottom:2px solid transparent; display:inline-block;}
+        .stat-card .val.green { color: var(--safe); border-color:var(--safe);} 
+        .stat-card .val.red { color: var(--assist); border-color:var(--assist);}
+        .status-card { background: white; padding: 10px; border-radius: 10px; display: flex; align-items: center; gap: 10px; box-shadow: 0 2px 5px rgba(0,0,0,0.05); }
+        .status-card i { font-size: 20px; }
+        .status-card .label { font-size: 11px; color: #666; }
+        .status-card .val { font-size: 13px; font-weight: bold; color: #333; }
+
+        .mini-map-container { background: #e5e7eb; height: 130px; margin: 10px 20px; border-radius: 12px; position: relative; border: 1px solid #ccc; cursor: pointer; background-image: radial-gradient(#cbd5e1 1px, transparent 1px); background-size: 15px 15px; }
+        .mini-map-pins i { position: absolute; font-size: 18px; text-shadow: 0 2px 4px rgba(0,0,0,0.3); }
+        .mini-map-legend { position: absolute; right: 8px; top: 8px; background: rgba(255,255,255,0.9); padding: 5px 8px; border-radius: 6px; font-size: 10px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); line-height: 1.6; }
+
+        .custom-pin { background: transparent; border: none; }
+        .bottom-nav { position: absolute; bottom: 0; width: 100%; height: 65px; background: white; border-top: 1px solid #eee; display: flex; justify-content: space-around; align-items: center; z-index:9999;}
+        .nav-btn { display: flex; flex-direction: column; align-items: center; color: #999; font-size: 10px; gap: 4px; cursor: pointer; width: 20%; }
+        .nav-btn.active { color: var(--primary); font-weight: bold; }
+        .nav-btn i { font-size: 22px; }
+        #toast { position: absolute; top: 90px; left: 50%; transform: translateX(-50%); background: rgba(0,0,0,0.85); color: white; padding: 10px 20px; border-radius: 20px; font-size: 14px; z-index: 10000; display: none; box-shadow:0 4px 10px rgba(0,0,0,0.2);}
+
+        .switch { position: relative; display: inline-block; width: 46px; height: 26px; }
+        .switch input { opacity: 0; width: 0; height: 0; }
+        .slider { position: absolute; cursor: pointer; top: 0; left: 0; right: 0; bottom: 0; background-color: #ccc; transition: .4s; }
+        .slider:before { position: absolute; content: ""; height: 20px; width: 20px; left: 3px; bottom: 3px; background-color: white; transition: .4s; }
+        input:checked + .slider { background-color: var(--safe); }
+        input:checked + .slider:before { transform: translateX(20px); }
+        .slider.round { border-radius: 26px; }
+        .slider.round:before { border-radius: 50%; }
+        input:disabled + .slider { background-color: #e5e7eb; cursor: not-allowed; }
+        input:disabled:checked + .slider { background-color: #a7f3d0; }
+
+        .form-input { width: 100%; padding: 14px; margin-top: 5px; border: 1px solid #ddd; border-radius: 8px; font-size: 14px; outline: none; transition: border 0.2s; background:#f9f9f9;}
+        .form-input:focus { border: 1px solid var(--primary); background:white;}
+        
+        /* 響應式：如果螢幕太窄，移除黑色外框直接滿版 */
+        @media (max-width: 400px) {
+            #mobile-simulator { width: 100vw; height: 100vh; border-radius: 0; border: none; box-shadow: none; }
+        }
+    </style>
+</head>
+<body>
+    <div id="mobile-simulator">
+        <div class="status-bar">
+            <span id="clock">9:41</span>
+            <div class="status-icons">
+                <i class="fas fa-signal"></i> <i class="fas fa-wifi"></i> <i class="fas fa-battery-full"></i>
+            </div>
+        </div>
+        <div id="toast">操作成功</div>
+
+        <!-- ================= 【登入畫面】 ================= -->
+        <div id="screen-login" class="screen active">
+            <div class="login-box">
+                <i class="fas fa-shield-alt logo-icon"></i>
+                <h2>校園戰災韌性系統</h2>
+                <p>空軍官校與 AI 任務小隊培訓計畫</p>
+                <div class="login-btns">
+                    <button class="btn-role student" onclick="app.login('student')"><i class="fas fa-user-graduate"></i> 一般學生 / 教職員</button>
+                    <button class="btn-role squad" onclick="app.login('squad')"><i class="fas fa-users-cog"></i> 任務小隊成員</button>
+                    <button class="btn-role command" onclick="app.login('command')"><i class="fas fa-university"></i> 指揮中心 / 校方幹部</button>
+                </div>
+                <button class="btn-reset" onclick="app.resetData()"><i class="fas fa-sync-alt"></i> 重置所有演練數據</button>
+            </div>
+        </div>
+
+        <!-- ================= 【主應用程式畫面】 ================= -->
+        <div id="screen-main" class="screen">
+            <div id="dynamic-header" class="top-header">
+                <div class="header-info">
+                    <div id="header-title-main" style="font-size:16px; display:flex; align-items:center; gap:8px;">標題</div>
+                    <div id="header-title-sub" style="font-size:11px; font-weight:normal; margin-top:2px;">子標題</div>
+                </div>
+                <i id="header-action-icon" class="fas fa-bell"></i>
+            </div>
+
+            <div class="content-area">
+                
+                <!-- 【分頁 1：首頁】 -->
+                <div id="tab-home" class="tab-content">
+                    
+                    <!-- 學生首頁 -->
+                    <div id="view-student" class="role-view">
+                        <div class="alert-banner yellow"><span><i class="fas fa-exclamation-triangle"></i> 演練模式 | 黃色警戒</span><i class="fas fa-bell"></i></div>
+                        <div class="section-title"><i class="fas fa-check-shield" style="color:var(--primary);"></i> 我的安全回報</div>
+                        <div class="report-grid">
+                            <div class="report-card safe" onclick="app.reportStatus('safe', this)"><i class="fas fa-check-circle"></i>我安全</div>
+                            <div class="report-card help" onclick="app.reportStatus('help', this)"><i class="fas fa-hands-helping"></i>需要協助</div>
+                            <div class="report-card assist" onclick="app.reportStatus('assist', this)"><i class="fas fa-user-nurse"></i>我要助</div>
+                            <div class="report-card trapped" onclick="app.reportStatus('trapped', this)"><i class="fas fa-dizzy"></i>我受困</div>
+                        </div>
+                        <div class="list-container">
+                            <div id="student-announcement-box"></div>
+                            <div class="list-item" onclick="app.showToast('導航至司令台')"><div class="list-icon" style="color:var(--primary)"><i class="fas fa-map-marker-alt"></i></div><div class="list-text"><div class="title">集合地點：司令台前廣場</div><div class="desc">步行約 3 分鐘</div></div><i class="fas fa-chevron-right arrow"></i></div>
+                            <div class="list-item" onclick="app.switchTab('tab-supplies', document.querySelectorAll('.nav-btn')[3], '物資庫存')"><div class="list-icon" style="color:#f9ab00"><i class="fas fa-box"></i></div><div class="list-text"><div class="title">物資點：第一餐廳</div><div class="desc">開放時間：09:00-18:00</div></div><i class="fas fa-chevron-right arrow"></i></div>
+                            <div class="list-item" onclick="app.switchTab('tab-map', document.querySelectorAll('.nav-btn')[2], '戰術地圖')"><div class="list-icon" style="color:var(--safe)"><i class="fas fa-map"></i></div><div class="list-text"><div class="title">避難點 / 避難疏散地圖</div><div class="desc">查看可避難路線與掩蔽位置</div></div><i class="fas fa-chevron-right arrow"></i></div>
+                        </div>
+                    </div>
+
+                    <!-- 小隊首頁 -->
+                    <div id="view-squad" class="role-view">
+                        <div class="mission-status"><i class="fas fa-play-circle"></i> 任務中</div>
+                        <div class="task-card">
+                            <div class="task-title"><i class="fas fa-clipboard-list"></i> 目前任務</div>
+                            <div class="task-detail"><i class="fas fa-flag"></i> 任務：第一餐廳物資搬運</div>
+                            <div class="task-detail"><i class="far fa-clock"></i> 集合時間：14:00</div>
+                            <div class="task-detail"><i class="fas fa-map-pin"></i> 集合地點：後勤倉庫</div>
+                            <div class="task-detail"><i class="fas fa-toolbox"></i> 裝備：反光背心、手套</div>
+                            <div style="font-weight:bold; margin:15px 0 10px; font-size:14px;">任務步驟與緊急調度</div>
+                            <div id="squad-task-list"></div>
+                        </div>
+                        <div style="display:flex; gap:10px; padding:0 20px;">
+                            <button class="action-btn safe-bg" onclick="app.showToast('✅ 任務回報完成')"><i class="fas fa-check-circle"></i> 回報完成</button>
+                            <button class="action-btn trapped-bg" onclick="app.showToast('⚠️ 開啟異常狀況表單')"><i class="fas fa-exclamation-triangle"></i> 回報異常</button>
+                        </div>
+                        <div class="list-container" style="margin-top:15px;" id="squad-announcement-box"></div>
+                    </div>
+
+                    <!-- 指揮中心首頁 -->
+                    <div id="view-command" class="role-view">
+                        <div class="alert-banner red"><span><i class="fas fa-exclamation-circle"></i> 災害應變啟動</span></div>
+                        <div class="dash-grid-3">
+                            <div class="stat-card"><div class="label">安全回報率</div><div class="val green" id="dash-rate">0%</div></div>
+                            <div class="stat-card"><div class="label">未回報</div><div class="val red" id="dash-unreported">0人</div></div>
+                            <div class="stat-card"><div class="label">待處置</div><div class="val red" id="dash-trapped">0件</div></div>
+                        </div>
+                        <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px; padding:0 20px;">
+                            <div class="status-card"><i class="fas fa-box" style="color:var(--safe)"></i><div><div class="label">物資狀態</div><div class="val">正常</div></div></div>
+                            <div class="status-card"><i class="fas fa-satellite-dish" style="color:var(--primary)"></i><div><div class="label">Starlink 連線</div><div class="val">已啟動</div></div></div>
+                        </div>
+                        
+                        <div class="section-title" style="margin-top:5px;">校園狀況地圖</div>
+                        <div class="mini-map-container" onclick="app.switchTab('tab-map', document.querySelectorAll('.nav-btn')[2], '戰術地圖')">
+                            <div class="mini-map-pins">
+                                <i class="fas fa-map-marker-alt" style="color:var(--safe); top:20%; left:30%;"></i>
+                                <i class="fas fa-map-marker-alt" style="color:var(--assist); top:50%; left:60%;"></i>
+                                <i class="fas fa-map-marker-alt" style="color:var(--primary); top:70%; left:40%;"></i>
+                                <i class="fas fa-map-marker-alt" style="color:#0d9488; top:35%; left:50%;"></i> 
+                            </div>
+                            <div class="mini-map-legend">
+                                <div><i class="fas fa-map-marker-alt" style="color:var(--safe);"></i> 物資點</div>
+                                <div><i class="fas fa-map-marker-alt" style="color:var(--assist);"></i> 醫療站</div>
+                                <div><i class="fas fa-map-marker-alt" style="color:var(--primary);"></i> 通訊點</div>
+                            </div>
+                        </div>
+
+                        <div class="section-title">任務總覽</div>
+                        <div class="list-container" style="margin-top:0;">
+                            <div class="list-item" style="padding:10px 15px;"><div style="font-weight:bold; font-size:13px; flex:1;"><i class="fas fa-broadcast-tower"></i> 通訊小隊</div><div style="color:var(--safe); font-size:12px; font-weight:bold;">執行中 <i class="fas fa-chevron-right arrow" style="margin-left:5px;"></i></div></div>
+                            <div class="list-item" style="padding:10px 15px;"><div style="font-weight:bold; font-size:13px; flex:1;"><i class="fas fa-first-aid"></i> 醫療小隊</div><div style="color:var(--assist); font-size:12px; font-weight:bold;">2 件待支援 <i class="fas fa-chevron-right arrow" style="margin-left:5px;"></i></div></div>
+                            <div class="list-item" style="padding:10px 15px;"><div style="font-weight:bold; font-size:13px; flex:1;"><i class="fas fa-box"></i> 物資小隊</div><div style="color:#666; font-size:12px; font-weight:bold;" id="cmd-squad-progress">待命中 <i class="fas fa-chevron-right arrow" style="margin-left:5px;"></i></div></div>
+                        </div>
+                        
+                        <div style="display:flex; gap:10px; padding:0 20px 20px;">
+                            <button class="action-btn primary-bg" onclick="app.openSubPage('tab-publish-announcement', '廣播與公告管理')"><i class="fas fa-bullhorn"></i> 發布公告</button>
+                            <button class="action-btn trapped-bg" onclick="app.openSubPage('tab-trigger-reinforcement', '緊急調度與增援')"><i class="fas fa-exclamation-triangle"></i> 啟動增援</button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 【分頁 2：任務】 -->
+                <div id="tab-tasks" class="tab-content">
+                    <div class="section-title">災區指派任務清單 (全局)</div>
+                    <div class="list-container">
+                        <div class="list-item"><div class="list-icon" style="color:var(--trapped)"><i class="fas fa-fire-extinguisher"></i></div><div class="list-text"><div class="title">西區宿舍火勢控制與殘骸清理</div><div class="desc">優先級：極高 | 負責單位：消防小隊</div></div></div>
+                        <div class="list-item"><div class="list-icon" style="color:var(--help)"><i class="fas fa-briefcase-medical"></i></div><div class="list-text"><div class="title">大禮堂緊急醫療檢傷站設置</div><div class="desc">優先級：高 | 負責單位：醫療小隊</div></div></div>
+                        <div class="list-item"><div class="list-icon" style="color:var(--primary)"><i class="fas fa-truck-loading"></i></div><div class="list-text"><div class="title">第一餐廳外部通道障礙物排除</div><div class="desc">優先級：中 | 負責單位：工程小隊</div></div></div>
+                        <div class="list-item"><div class="list-icon" style="color:var(--safe)"><i class="fas fa-satellite-dish"></i></div><div class="list-text"><div class="title">備援通訊站與發電機架設</div><div class="desc">優先級：中 | 負責單位：通訊小隊 (已完成)</div></div></div>
+                    </div>
+                </div>
+
+                <!-- 【分頁 3：地圖】 -->
+                <div id="tab-map" class="tab-content">
+                    <div class="section-title">戰災區域戰術地圖 (點擊標籤查看資訊)</div>
+                    <div style="width:100%; height:450px; position:relative;">
+                        <div id="real-map" style="width:100%; height:100%; z-index:1;"></div>
+                        <div style="position:absolute; top:10px; right:10px; background:rgba(255,255,255,0.95); padding:10px; border-radius:8px; font-size:11px; box-shadow:0 2px 10px rgba(0,0,0,0.2); font-weight:bold; line-height:1.6; z-index:1000;">
+                            <div style="color:#555; border-bottom:1px solid #ccc; margin-bottom:4px; padding-bottom:2px;">單一功能站點</div>
+                            <div><i class="fas fa-map-marker-alt" style="color:var(--safe);"></i> 避難收容所</div><div><i class="fas fa-map-marker-alt" style="color:var(--assist);"></i> 醫療急救站</div><div><i class="fas fa-map-marker-alt" style="color:var(--primary);"></i> 物資集散地</div>
+                            <div style="color:#555; border-bottom:1px solid #ccc; margin-bottom:4px; margin-top:6px; padding-bottom:2px;">複合功能站點</div>
+                            <div><i class="fas fa-map-marker-alt" style="color:#0d9488;"></i> 醫療 ＋ 收容</div><div><i class="fas fa-map-marker-alt" style="color:#8b5cf6;"></i> 物資 ＋ 收容</div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 【分頁 4：物資】 -->
+                <div id="tab-supplies" class="tab-content">
+                    <div class="section-title">賑災儲備物資清單 (即時庫存)</div>
+                    <div class="list-container">
+                        <div style="padding:10px 15px; background:#f8f9fa; font-weight:bold; font-size:12px; color:#666; border-bottom:1px solid #eee;">【維生與糧食類】</div>
+                        <div class="list-item"><div class="list-icon" style="color:var(--primary)"><i class="fas fa-tint"></i></div><div class="list-text"><div class="title">瓶裝飲用水 (600ml)</div><div class="desc">庫存：2,500 瓶 | 狀態：充足</div></div></div>
+                        <div class="list-item"><div class="list-icon" style="color:#8b4513"><i class="fas fa-box"></i></div><div class="list-text"><div class="title">MRE 戰備口糧 / 乾糧</div><div class="desc">庫存：1,200 份 | 狀態：充足</div></div></div>
+                        <div style="padding:10px 15px; background:#f8f9fa; font-weight:bold; font-size:12px; color:#666; border-bottom:1px solid #eee;">【醫療與救護類】</div>
+                        <div class="list-item"><div class="list-icon" style="color:var(--assist)"><i class="fas fa-medkit"></i></div><div class="list-text"><div class="title">綜合急救包 (A級)</div><div class="desc">庫存：45 組 | <span style="color:var(--assist); font-weight:bold;">短缺，已申請補給</span></div></div></div>
+                        <div style="padding:10px 15px; background:#f8f9fa; font-weight:bold; font-size:12px; color:#666; border-bottom:1px solid #eee;">【避難與器材類】</div>
+                        <div class="list-item"><div class="list-icon" style="color:#666"><i class="fas fa-campground"></i></div><div class="list-text"><div class="title">十人防災帳篷</div><div class="desc">庫存：15 頂 | 狀態：正常</div></div></div>
+                        <div class="list-item"><div class="list-icon" style="color:#f9ab00"><i class="fas fa-flashlight"></i></div><div class="list-text"><div class="title">高流明手電筒與備用電池</div><div class="desc">庫存：300 組 | 狀態：正常</div></div></div>
+                    </div>
+                </div>
+
+                <!-- 【分頁 5：我的】 -->
+                <div id="tab-profile" class="tab-content">
+                    <div style="padding: 30px 20px; text-align: center; background:white; margin-bottom:10px; border-bottom:1px solid #eee;">
+                        <div style="width:80px; height:80px; background:var(--bg); border:3px solid var(--primary); border-radius:50%; margin:0 auto 15px; display:flex; justify-content:center; align-items:center; font-size:35px; color:var(--primary);"><i class="fas fa-user-circle"></i></div>
+                        <h3 id="profile-name" style="margin-bottom:5px; color:#333;">使用者名稱</h3><p id="profile-id" style="color:#666; font-size:14px; margin-bottom:10px;">ID: UNKNOWN</p><span id="profile-tag" style="background:var(--primary); color:white; padding:4px 12px; border-radius:12px; font-size:12px; font-weight:bold;">身分標籤</span>
+                    </div>
+                    <div class="list-container">
+                        <div class="list-item" onclick="app.openSubPage('tab-settings-push', '推播通知設定')"><div class="list-icon"><i class="fas fa-bell"></i></div><div class="list-text"><div class="title">推播通知設定</div></div><i class="fas fa-chevron-right arrow"></i></div>
+                        <div class="list-item" onclick="app.openSubPage('tab-settings-contact', '緊急聯絡人綁定')"><div class="list-icon"><i class="fas fa-address-book"></i></div><div class="list-text"><div class="title">緊急聯絡人綁定</div></div><i class="fas fa-chevron-right arrow"></i></div>
+                        <div class="list-item" onclick="app.showToast('系統版本 1.0.9 MVP (最終完整版)')"><div class="list-icon"><i class="fas fa-info-circle"></i></div><div class="list-text"><div class="title">關於系統</div></div><i class="fas fa-chevron-right arrow"></i></div>
+                    </div>
+                    <div style="padding: 20px;"><button class="action-btn" style="background:#e5e7eb; color:#d93025; font-weight:bold; font-size:16px;" onclick="app.logout()"><i class="fas fa-sign-out-alt"></i> 登出系統</button></div>
+                </div>
+
+                <!-- ================= 【以下皆為子分頁系統】 ================= -->
+                
+                <!-- 子分頁：推播設定 -->
+                <div id="tab-settings-push" class="tab-content">
+                    <div class="section-title">警報與通知偏好設定</div>
+                    <div class="list-container">
+                        <div class="list-item"><div class="list-text"><div class="title">緊急災防告警 (國家級)</div><div class="desc">不可關閉之強制警報</div></div><div><label class="switch"><input type="checkbox" checked disabled><span class="slider round"></span></label></div></div>
+                        <div class="list-item"><div class="list-text"><div class="title">校園演練通知</div><div class="desc">接收例行性兵推與演練推播</div></div><div><label class="switch"><input type="checkbox" id="setting-drill" onchange="app.saveSettings()"><span class="slider round"></span></label></div></div>
+                        <div class="list-item"><div class="list-text"><div class="title">任務小隊動態</div><div class="desc">所屬小隊之任務指派與進度</div></div><div><label class="switch"><input type="checkbox" id="setting-squad" onchange="app.saveSettings()"><span class="slider round"></span></label></div></div>
+                    </div>
+                </div>
+
+                <!-- 子分頁：緊急聯絡人 -->
+                <div id="tab-settings-contact" class="tab-content">
+                    <div class="section-title">目前綁定的聯絡人清單 (點擊可修改/刪除)</div>
+                    <div class="list-container" id="saved-contact-view" style="margin-top:5px; margin-bottom:20px;"></div>
+                    <div class="section-title" id="contact-form-title">新增聯絡人</div>
+                    <div class="task-card" style="margin-top:0;">
+                        <div style="margin-bottom:15px;"><label style="font-size:12px; color:#666; font-weight:bold; display:block; margin-bottom:5px;">聯絡人姓名</label><input type="text" id="contact-name" class="form-input" placeholder="例如：林爸爸"></div>
+                        <div style="margin-bottom:15px;"><label style="font-size:12px; color:#666; font-weight:bold; display:block; margin-bottom:5px;">關係</label><input type="text" id="contact-relation" class="form-input" placeholder="例如：父子"></div>
+                        <div style="margin-bottom:20px;"><label style="font-size:12px; color:#666; font-weight:bold; display:block; margin-bottom:5px;">聯絡電話</label><input type="tel" id="contact-phone" class="form-input" placeholder="09XX-XXX-XXX"></div>
+                        <div style="display:flex; gap:10px;">
+                            <button class="action-btn primary-bg" onclick="app.saveContact()"><i class="fas fa-save"></i> 儲存</button>
+                            <button class="action-btn" id="btn-delete-contact" style="background:#fce8e6; color:#d93025; display:none;" onclick="app.deleteContact()"><i class="fas fa-trash-alt"></i> 刪除</button>
+                            <button class="action-btn" id="btn-cancel-contact" style="background:#e5e7eb; color:#666; display:none;" onclick="app.resetContactForm()"><i class="fas fa-times"></i> 取消</button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 子分頁：指揮中心廣播 -->
+                <div id="tab-publish-announcement" class="tab-content">
+                    <div class="section-title" id="announce-form-title">撰寫廣播與公告</div>
+                    <div class="task-card" style="margin-top:0;">
+                        <div style="margin-bottom:15px;">
+                            <label style="font-size:12px; color:#666; font-weight:bold; display:block; margin-bottom:5px;">接收對象</label>
+                            <select id="announce-target" class="form-input">
+                                <option value="all">全體人員 (一般學生 ＋ 任務小隊)</option>
+                                <option value="student">僅一般學生 / 教職員可見</option>
+                                <option value="squad">僅任務小隊成員可見</option>
+                            </select>
+                        </div>
+                        <div style="margin-bottom:20px;">
+                            <label style="font-size:12px; color:#666; font-weight:bold; display:block; margin-bottom:5px;">公告內容</label>
+                            <textarea id="announce-text" class="form-input" rows="4" placeholder="請輸入緊急公告內容..." style="resize:vertical;"></textarea>
+                        </div>
+                        <div style="display:flex; gap:10px;">
+                            <button class="action-btn primary-bg" id="btn-submit-announce" onclick="app.publishAnnouncement()"><i class="fas fa-paper-plane"></i> 立即發送</button>
+                            <button class="action-btn" id="btn-cancel-announce" style="background:#e5e7eb; color:#666; display:none;" onclick="app.cancelEditAnnounce()"><i class="fas fa-times"></i> 取消修改</button>
+                        </div>
+                    </div>
+                    <div class="section-title">已發布歷史公告 (可修改/刪除)</div>
+                    <div class="list-container" id="cmd-announcement-history" style="margin-top:0; margin-bottom:20px;"></div>
+                </div>
+
+                <!-- 子分頁：指揮中心增援 -->
+                <div id="tab-trigger-reinforcement" class="tab-content">
+                    <div class="section-title" id="reinforce-form-title">跨單位緊急調度與增援</div>
+                    <div class="task-card" style="margin-top:0;">
+                        <div style="margin-bottom:15px;">
+                            <label style="font-size:12px; color:#666; font-weight:bold; display:block; margin-bottom:5px;">派遣小隊類型</label>
+                            <select id="reinforce-type" class="form-input">
+                                <option value="醫療救護">醫療救護 (處理大量傷患)</option>
+                                <option value="消防滅火">消防滅火 (控制火勢延燒)</option>
+                                <option value="物資搬運">物資搬運 (緊急補給短缺)</option>
+                                <option value="通訊工程">通訊工程 (建立通訊節點)</option>
+                            </select>
+                        </div>
+                        <div style="margin-bottom:20px;">
+                            <label style="font-size:12px; color:#666; font-weight:bold; display:block; margin-bottom:5px;">指定支援地點</label>
+                            <input type="text" id="reinforce-location" class="form-input" placeholder="例如：第一餐廳前廣場">
+                        </div>
+                        <div style="display:flex; gap:10px;">
+                            <button class="action-btn trapped-bg" id="btn-submit-reinforce" onclick="app.triggerReinforcement()"><i class="fas fa-exclamation-triangle"></i> 確認派遣</button>
+                            <button class="action-btn" id="btn-cancel-reinforce" style="background:#e5e7eb; color:#666; display:none;" onclick="app.cancelEditReinforce()"><i class="fas fa-times"></i> 取消修改</button>
+                        </div>
+                    </div>
+                    <div class="section-title">歷史調度派發紀錄 (可修改/刪除)</div>
+                    <div class="list-container" id="cmd-reinforcement-history" style="margin-top:0; margin-bottom:20px;"></div>
+                </div>
+
+            </div>
+
+            <!-- 底部導覽列 -->
+            <div class="bottom-nav">
+                <div class="nav-btn active" onclick="app.switchTab('tab-home', this, '首頁')"><i class="fas fa-home"></i><span>首頁</span></div>
+                <div class="nav-btn" onclick="app.switchTab('tab-tasks', this, '任務中心')"><i class="fas fa-tasks"></i><span>任務</span></div>
+                <div class="nav-btn" onclick="app.switchTab('tab-map', this, '戰術地圖')"><i class="fas fa-map-marked-alt"></i><span>地圖</span></div>
+                <div class="nav-btn" onclick="app.switchTab('tab-supplies', this, '物資庫存')"><i class="fas fa-box-open"></i><span>物資</span></div>
+                <div class="nav-btn" onclick="app.switchTab('tab-profile', this, '個人帳號')"><i class="fas fa-user"></i><span>我的</span></div>
+            </div>
+        </div>
+    </div>
+    
+    <!-- 引入主程式邏輯 -->
+    <script>
+const app = {
+    currentRole: null, toastTimeout: null, totalStudents: 1500, mapInstance: null,
+    editingContactIndex: -1, editingAnnounceIndex: -1, editingReinforceIndex: -1,
+    lastActiveTabInfo: { id: 'tab-home', btnIndex: 0, title: '首頁' }, 
+    
+    // 系統預設初始值
+    defaultDB: {
+        safeCount: 1380, helpCount: 5, assistCount: 20, trappedCount: 2,
+        squadTasks: [
+            { text: "報到並確認人員與裝備", done: false },
+            { text: "前往第一餐廳倉庫領取物資", done: false },
+            { text: "運輸物資至預定集合點", done: false },
+            { text: "回報完成並清點剩餘物資", done: false }
+        ],
+        settings: { drill: true, squad: true }, contacts: [],
+        announcements: [ { target: 'all', time: '14:20', text: '進行校園西區避難與集合演練...' } ]
+    },
+
+    init() {
+        setInterval(() => { 
+            const now = new Date(); 
+            document.getElementById('clock').innerText = now.getHours() + ':' + String(now.getMinutes()).padStart(2, '0'); 
+        }, 1000);
+        
+        // 初次進入若無資料則初始化
+        if (!localStorage.getItem('campusResilienceDB')) {
+            this.saveDB(JSON.parse(JSON.stringify(this.defaultDB))); 
+        }
+        
+        // 監聽其他視窗的資料庫更動
+        window.addEventListener('storage', (e) => { 
+            if (e.key === 'campusResilienceDB' && this.currentRole) this.updateUI(); 
+        });
+    },
+
+    // 🌟 安全的取得資料庫方法 (深度複製防參照污染)
+    getDB() { 
+        let dbStr = localStorage.getItem('campusResilienceDB');
+        let db = null;
+        if (dbStr) {
+            try { db = JSON.parse(dbStr); } catch (e) { console.error("DB Parse Error", e); }
+        }
+        
+        if (!db || typeof db !== 'object') {
+            db = JSON.parse(JSON.stringify(this.defaultDB));
+        }
+        
+        // 確保所有子物件都存在
+        if (!db.settings) db.settings = { drill: true, squad: true };
+        if (!db.contacts) db.contacts = [];
+        if (!db.announcements) db.announcements = JSON.parse(JSON.stringify(this.defaultDB.announcements));
+        if (!db.squadTasks) db.squadTasks = JSON.parse(JSON.stringify(this.defaultDB.squadTasks));
+        
+        return db;
+    },
+
+    saveDB(data) {
+        localStorage.setItem('campusResilienceDB', JSON.stringify(data));
+        window.dispatchEvent(new Event('storage'));
+        if(this.currentRole) this.updateUI();
+    },
+
+    login(role) {
+        this.currentRole = role;
+        document.getElementById('screen-login').classList.remove('active');
+        document.getElementById('screen-main').classList.add('active');
+        
+        const profileMap = { 
+            'student': { name: '林同學 (學號112005)', id: 'S-2026-005', tag: '一般學生' }, 
+            'squad': { name: '李隊長', id: 'T-LOG-01', tag: '物資後勤小隊' }, 
+            'command': { name: '王指揮官', id: 'CMD-001', tag: '最高指揮權限' } 
+        };
+        document.getElementById('profile-name').innerText = profileMap[role].name; 
+        document.getElementById('profile-id').innerText = "ID: " + profileMap[role].id; 
+        document.getElementById('profile-tag').innerText = profileMap[role].tag;
+
+        const homeNavBtn = document.querySelectorAll('.bottom-nav .nav-btn')[0];
+        this.switchTab('tab-home', homeNavBtn, '首頁');
+        this.showToast('身分驗證成功，資料連線中');
+    },
+
+    logout() {
+        this.currentRole = null;
+        document.getElementById('screen-main').classList.remove('active');
+        document.getElementById('screen-login').classList.add('active');
+    },
+
+    initRealMap() {
+        if (this.mapInstance) { this.mapInstance.invalidateSize(); return; }
+        this.mapInstance = L.map('real-map', { zoomControl: false }).setView([22.788, 120.285], 14);
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '© OpenStreetMap' }).addTo(this.mapInstance);
+        const createIcon = (color) => L.divIcon({ html: `<i class="fas fa-map-marker-alt" style="color:${color}; font-size:32px; text-shadow:0 3px 6px rgba(0,0,0,0.5);"></i>`, className: 'custom-pin', iconSize: [32, 32], iconAnchor: [16, 32], popupAnchor: [0, -32] });
+
+        L.marker([22.784, 120.267], {icon: createIcon('#0d9488')}).addTo(this.mapInstance).bindPopup('<b style="font-size:14px; color:#0d9488;">【複合點】醫療 ＋ 收容</b><br>空軍官校');
+        L.marker([22.778, 120.301], {icon: createIcon('#8b5cf6')}).addTo(this.mapInstance).bindPopup('<b style="font-size:14px; color:#8b5cf6;">【複合點】物資 ＋ 收容</b><br>南岡山捷運站');
+        L.marker([22.795, 120.295], {icon: createIcon('#1e8e3e')}).addTo(this.mapInstance).bindPopup('<b style="font-size:14px; color:#1e8e3e;">【避難收容所】</b><br>岡山國小活動中心');
+        L.marker([22.781, 120.292], {icon: createIcon('#1e8e3e')}).addTo(this.mapInstance).bindPopup('<b style="font-size:14px; color:#1e8e3e;">【避難收容所】</b><br>岡山文化中心');
+        L.marker([22.790, 120.283], {icon: createIcon('#d93025')}).addTo(this.mapInstance).bindPopup('<b style="font-size:14px; color:#d93025;">【醫療急救站】</b><br>國軍高雄總醫院岡山分院');
+        L.marker([22.785, 120.300], {icon: createIcon('#d93025')}).addTo(this.mapInstance).bindPopup('<b style="font-size:14px; color:#d93025;">【醫療急救站】</b><br>高醫岡山醫院');
+        L.marker([22.793, 120.298], {icon: createIcon('#0b3471')}).addTo(this.mapInstance).bindPopup('<b style="font-size:14px; color:#0b3471;">【物資集散地】</b><br>岡山火車站');
+    },
+
+    switchTab(tabId, btnElement, titleName) {
+        document.querySelectorAll('.nav-btn').forEach(btn => btn.classList.remove('active'));
+        if(btnElement) {
+            btnElement.classList.add('active');
+            this.lastActiveTabInfo = { id: tabId, btnIndex: Array.from(document.querySelectorAll('.nav-btn')).indexOf(btnElement), title: titleName };
+        }
+
+        document.querySelector('.bottom-nav').style.display = 'flex';
+        document.getElementById('header-action-icon').style.display = 'block';
+        document.querySelectorAll('.tab-content').forEach(tab => tab.classList.remove('active'));
+        const targetTab = document.getElementById(tabId);
+        if(targetTab) targetTab.classList.add('active');
+
+        const header = document.getElementById('dynamic-header'); const titleMain = document.getElementById('header-title-main'); const titleSub = document.getElementById('header-title-sub'); const icon = document.getElementById('header-action-icon');
+
+        if (tabId === 'tab-home') {
+            document.querySelectorAll('.role-view').forEach(el => el.classList.remove('active'));
+            if (this.currentRole === 'student') {
+                header.className = 'top-header'; titleMain.innerHTML = '校園戰災韌性系統'; titleSub.innerText = '空軍官校 AI 任務小隊培訓計畫'; icon.className = 'fas fa-bell'; document.getElementById('view-student').classList.add('active');
+            } else if (this.currentRole === 'squad') {
+                header.className = 'top-header blue-theme'; titleMain.innerHTML = '<i class="fas fa-users"></i> 物資後勤小隊'; titleSub.innerText = '任務小隊模式'; icon.className = 'fas fa-bars'; document.getElementById('view-squad').classList.add('active');
+            } else if (this.currentRole === 'command') {
+                header.className = 'top-header blue-theme'; titleMain.innerHTML = '<i class="fas fa-shield-alt"></i> 校園指揮中心'; titleSub.innerText = ''; icon.className = 'fas fa-cog'; document.getElementById('view-command').classList.add('active');
+            }
+        } else {
+            header.className = 'top-header'; titleMain.innerHTML = titleName; titleSub.innerText = ''; icon.className = 'fas fa-ellipsis-v';
+        }
+        
+        this.updateUI();
+        if (tabId === 'tab-map') setTimeout(() => this.initRealMap(), 200);
+    },
+
+    openSubPage(tabId, titleName) {
+        document.querySelectorAll('.tab-content').forEach(tab => tab.classList.remove('active'));
+        document.getElementById(tabId).classList.add('active');
+        document.querySelector('.bottom-nav').style.display = 'none'; document.getElementById('header-action-icon').style.display = 'none';
+        
+        const header = document.getElementById('dynamic-header');
+        header.className = 'top-header'; 
+        document.getElementById('header-title-main').innerHTML = `<i class="fas fa-chevron-left" onclick="app.closeSubPage()" style="margin-right:12px; cursor:pointer; font-size:18px; padding:5px 10px 5px 0;"></i> ${titleName}`;
+        document.getElementById('header-title-sub').innerText = '';
+
+        const db = this.getDB();
+        if (tabId === 'tab-settings-push') {
+            document.getElementById('setting-drill').checked = db.settings.drill; document.getElementById('setting-squad').checked = db.settings.squad;
+        } else if (tabId === 'tab-settings-contact') {
+            this.resetContactForm(); this.renderContactView(); 
+        } else if (tabId === 'tab-publish-announcement') {
+            this.cancelEditAnnounce(); this.renderAnnounceHistory();
+        } else if (tabId === 'tab-trigger-reinforcement') {
+            this.cancelEditReinforce(); this.renderReinforceHistory();
+        }
+    },
+
+    closeSubPage() {
+        const btn = document.querySelectorAll('.nav-btn')[this.lastActiveTabInfo.btnIndex];
+        if(btn) this.switchTab(this.lastActiveTabInfo.id, btn, this.lastActiveTabInfo.title);
+    },
+
+    // 🌟 公告編輯與發布 (徹底修復儲存與刪除)
+    publishAnnouncement() {
+        const targetEl = document.getElementById('announce-target');
+        const textEl = document.getElementById('announce-text');
+        if (!targetEl || !textEl) return;
+        
+        const target = targetEl.value;
+        const text = textEl.value.trim();
+        if (!text) { this.showToast('請輸入公告內容再發布'); return; }
+
+        let db = this.getDB();
+        const timeStr = new Date().getHours() + ':' + String(new Date().getMinutes()).padStart(2, '0');
+        
+        if (this.editingAnnounceIndex > -1 && db.announcements[this.editingAnnounceIndex]) {
+            db.announcements[this.editingAnnounceIndex].target = target;
+            db.announcements[this.editingAnnounceIndex].text = text;
+            this.showToast('公告已修改更新！');
+        } else {
+            db.announcements.unshift({ target: target, time: timeStr, text: text });
+            this.showToast('公告已成功發送至指定對象！');
+        }
+        this.saveDB(db); this.cancelEditAnnounce(); this.renderAnnounceHistory();
+    },
+    renderAnnounceHistory() {
+        const db = this.getDB();
+        const listEl = document.getElementById('cmd-announcement-history');
+        if (!listEl) return;
+        
+        listEl.innerHTML = '';
+        if (db.announcements.length === 0) { 
+            listEl.innerHTML = `<div class="list-item"><div class="list-text" style="text-align:center; color:#999;">無歷史發布紀錄</div></div>`; 
+            return; 
+        }
+        
+        db.announcements.forEach((ann, idx) => {
+            let label = ann.target === 'all' ? '全體' : (ann.target === 'student' ? '學生' : '小隊');
+            let color = ann.target === 'all' ? 'var(--primary)' : (ann.target === 'student' ? 'var(--assist)' : 'var(--safe)');
+            listEl.innerHTML += `
+                <div class="list-item">
+                    <div class="list-text">
+                        <div class="title" style="color:${color};">[${label}] 發布於 ${ann.time}</div>
+                        <div class="desc" style="color:#333; word-break:break-all; white-space:normal;">${ann.text}</div>
+                    </div>
+                    <div style="display:flex; gap:8px;">
+                        <button class="action-btn primary-bg" style="padding:6px 12px; font-size:12px; width:auto;" onclick="app.editAnnounce(${idx})"><i class="fas fa-edit"></i></button>
+                        <button class="action-btn trapped-bg" style="padding:6px 12px; font-size:12px; width:auto;" onclick="app.deleteAnnounce(${idx})"><i class="fas fa-trash"></i></button>
+                    </div>
+                </div>`;
+        });
+    },
+    editAnnounce(idx) {
+        const db = this.getDB();
+        if (!db.announcements[idx]) return;
+        const ann = db.announcements[idx];
+        
+        document.getElementById('announce-target').value = ann.target; 
+        document.getElementById('announce-text').value = ann.text;
+        
+        this.editingAnnounceIndex = idx;
+        document.getElementById('announce-form-title').innerText = "修改歷史公告內容";
+        document.getElementById('btn-submit-announce').innerHTML = '<i class="fas fa-save"></i> 儲存修改';
+        document.getElementById('btn-cancel-announce').style.display = 'block';
+        document.getElementById('announce-form-title').scrollIntoView({ behavior: 'smooth' });
+    },
+    deleteAnnounce(idx) {
+        let db = this.getDB(); 
+        if (db.announcements[idx]) {
+            db.announcements.splice(idx, 1);
+            this.saveDB(db); 
+            this.showToast('公告已刪除'); 
+            this.cancelEditAnnounce(); 
+            this.renderAnnounceHistory();
+        }
+    },
+    cancelEditAnnounce() {
+        this.editingAnnounceIndex = -1;
+        const textEl = document.getElementById('announce-text');
+        if(textEl) textEl.value = '';
+        document.getElementById('announce-form-title').innerText = "撰寫廣播與公告";
+        document.getElementById('btn-submit-announce').innerHTML = '<i class="fas fa-paper-plane"></i> 立即發送';
+        document.getElementById('btn-cancel-announce').style.display = 'none';
+    },
+
+    // 🌟 緊急增援編輯與刪除 (徹底修復儲存與刪除)
+    triggerReinforcement() {
+        const typeEl = document.getElementById('reinforce-type');
+        const locationEl = document.getElementById('reinforce-location');
+        if (!typeEl || !locationEl) return;
+        
+        const type = typeEl.value;
+        const location = locationEl.value.trim();
+        if (!location) { this.showToast('請指定需要支援的地點'); return; }
+
+        let db = this.getDB();
+        const taskText = `[緊急增援] ${type} - 目的地：${location}`;
+        
+        if (this.editingReinforceIndex > -1 && db.squadTasks[this.editingReinforceIndex]) {
+            db.squadTasks[this.editingReinforceIndex].text = taskText;
+            db.squadTasks[this.editingReinforceIndex].rType = type; 
+            db.squadTasks[this.editingReinforceIndex].rLoc = location;
+            this.showToast('增援調度內容已修改！');
+        } else {
+            db.squadTasks.unshift({ text: taskText, done: false, isReinforce: true, rType: type, rLoc: location });
+            this.showToast('增援調度指令已直接派發至任務小隊！');
+        }
+        this.saveDB(db); this.cancelEditReinforce(); this.renderReinforceHistory();
+    },
+    renderReinforceHistory() {
+        const db = this.getDB();
+        const listEl = document.getElementById('cmd-reinforcement-history');
+        if (!listEl) return;
+        
+        listEl.innerHTML = '';
+        let hasData = false;
+        db.squadTasks.forEach((task, idx) => {
+            if(task.isReinforce) {
+                hasData = true;
+                listEl.innerHTML += `
+                    <div class="list-item">
+                        <div class="list-text">
+                            <div class="title" style="color:var(--assist);">${task.rType} ${task.done ? '<span style="color:var(--safe);">(已完成)</span>' : ''}</div>
+                            <div class="desc" style="color:#333;">地點: ${task.rLoc}</div>
+                        </div>
+                        <div style="display:flex; gap:8px;">
+                            <button class="action-btn primary-bg" style="padding:6px 12px; font-size:12px; width:auto;" onclick="app.editReinforce(${idx})"><i class="fas fa-edit"></i></button>
+                            <button class="action-btn trapped-bg" style="padding:6px 12px; font-size:12px; width:auto;" onclick="app.deleteReinforce(${idx})"><i class="fas fa-trash"></i></button>
+                        </div>
+                    </div>`;
+            }
+        });
+        if(!hasData) listEl.innerHTML = `<div class="list-item"><div class="list-text" style="text-align:center; color:#999;">無調度派發紀錄</div></div>`;
+    },
+    editReinforce(idx) {
+        const db = this.getDB();
+        if (!db.squadTasks[idx]) return;
+        const task = db.squadTasks[idx];
+        
+        document.getElementById('reinforce-type').value = task.rType; 
+        document.getElementById('reinforce-location').value = task.rLoc;
+        
+        this.editingReinforceIndex = idx;
+        document.getElementById('reinforce-form-title').innerText = "修改增援調度內容";
+        document.getElementById('btn-submit-reinforce').innerHTML = '<i class="fas fa-save"></i> 儲存修改';
+        document.getElementById('btn-cancel-reinforce').style.display = 'block';
+        document.getElementById('reinforce-form-title').scrollIntoView({ behavior: 'smooth' });
+    },
+    deleteReinforce(idx) {
+        let db = this.getDB(); 
+        if (db.squadTasks[idx]) {
+            db.squadTasks.splice(idx, 1);
+            this.saveDB(db); 
+            this.showToast('增援調度已撤銷'); 
+            this.cancelEditReinforce(); 
+            this.renderReinforceHistory();
+        }
+    },
+    cancelEditReinforce() {
+        this.editingReinforceIndex = -1;
+        const locEl = document.getElementById('reinforce-location');
+        if(locEl) locEl.value = '';
+        document.getElementById('reinforce-form-title').innerText = "跨單位緊急調度與增援";
+        document.getElementById('btn-submit-reinforce').innerHTML = '<i class="fas fa-exclamation-triangle"></i> 確認派遣';
+        document.getElementById('btn-cancel-reinforce').style.display = 'none';
+    },
+
+    // 聯絡人邏輯
+    renderContactView() {
+        const db = this.getDB(); const viewEl = document.getElementById('saved-contact-view'); viewEl.innerHTML = '';
+        if(db.contacts && db.contacts.length > 0) {
+            db.contacts.forEach((c, idx) => {
+                viewEl.innerHTML += `<div class="list-item" style="background:#eef2ff; cursor:pointer;" onclick="app.editContact(${idx})"><div class="list-icon" style="color:var(--primary)"><i class="fas fa-user-shield"></i></div><div class="list-text"><div class="title" style="font-size:15px;">${c.name} (${c.relation})</div><div class="desc" style="color:#0b3471; font-weight:bold; margin-top:5px;"><i class="fas fa-phone-alt"></i> ${c.phone}</div></div><i class="fas fa-edit arrow" style="color:var(--primary); font-size:16px;"></i></div>`;
+            });
+        } else { viewEl.innerHTML = `<div class="list-item"><div class="list-text" style="text-align:center; color:#999; padding:10px 0;"><div class="desc"><i class="fas fa-exclamation-circle"></i> 尚未綁定任何緊急聯絡人</div></div></div>`; }
+    },
+    editContact(idx) {
+        const c = this.getDB().contacts[idx];
+        document.getElementById('contact-name').value = c.name; document.getElementById('contact-relation').value = c.relation; document.getElementById('contact-phone').value = c.phone;
+        this.editingContactIndex = idx;
+        document.getElementById('contact-form-title').innerHTML = "修改 / 刪除聯絡人";
+        document.getElementById('btn-delete-contact').style.display = 'block'; document.getElementById('btn-cancel-contact').style.display = 'block';
+        document.getElementById('contact-form-title').scrollIntoView({ behavior: 'smooth' });
+    },
+    saveContact() {
+        const nameInput = document.getElementById('contact-name').value.trim(), relationInput = document.getElementById('contact-relation').value.trim(), phoneInput = document.getElementById('contact-phone').value.trim();
+        if(!nameInput || !phoneInput) return this.showToast('請至少填寫姓名與聯絡電話');
+        let db = this.getDB();
+        const newContact = { name: nameInput, relation: relationInput, phone: phoneInput };
+        if(this.editingContactIndex > -1) { db.contacts[this.editingContactIndex] = newContact; this.showToast('聯絡人資訊已更新'); } else { db.contacts.push(newContact); this.showToast('聯絡人已成功新增'); }
+        this.saveDB(db); this.resetContactForm(); this.renderContactView();
+    },
+    deleteContact() {
+        if(this.editingContactIndex > -1) { let db = this.getDB(); db.contacts.splice(this.editingContactIndex, 1); this.saveDB(db); this.showToast('聯絡人已刪除'); this.resetContactForm(); this.renderContactView(); }
+    },
+    resetContactForm() {
+        document.getElementById('contact-name').value = ""; document.getElementById('contact-relation').value = ""; document.getElementById('contact-phone').value = "";
+        this.editingContactIndex = -1; document.getElementById('contact-form-title').innerHTML = "新增聯絡人"; document.getElementById('btn-delete-contact').style.display = 'none'; document.getElementById('btn-cancel-contact').style.display = 'none';
+    },
+
+    reportStatus(type, element) {
+        let db = this.getDB();
+        if(type === 'safe') db.safeCount++; if(type === 'help') db.helpCount++; if(type === 'assist') db.assistCount++; if(type === 'trapped') db.trappedCount++;
+        this.saveDB(db);
+        document.querySelectorAll('.report-card').forEach(el => el.style.border = '2px solid transparent'); element.style.border = '2px solid #1f2937';
+        this.showToast('狀態已即時上傳至指揮中心！');
+    },
+    toggleSquadTask(idx) {
+        let db = this.getDB(); db.squadTasks[idx].done = !db.squadTasks[idx].done; this.saveDB(db); this.showToast('任務進度已更新');
+    },
+    
+    // 🌟 完全深拷貝重置功能
+    resetData() {
+        const freshDB = JSON.parse(JSON.stringify(this.defaultDB));
+        this.saveDB(freshDB); 
+        this.showToast('已重置為初始演練數據');
+        
+        document.querySelectorAll('.report-card').forEach(el => el.style.border = '2px solid transparent');
+        
+        if(document.getElementById('tab-settings-contact').classList.contains('active')) this.openSubPage('tab-settings-contact', '緊急聯絡人綁定');
+        if(document.getElementById('tab-publish-announcement').classList.contains('active')) { this.cancelEditAnnounce(); this.renderAnnounceHistory(); }
+        if(document.getElementById('tab-trigger-reinforcement').classList.contains('active')) { this.cancelEditReinforce(); this.renderReinforceHistory(); }
+    },
+
+    saveSettings() {
+        let db = this.getDB();
+        db.settings.drill = document.getElementById('setting-drill').checked;
+        db.settings.squad = document.getElementById('setting-squad').checked;
+        this.saveDB(db);
+        this.showToast('偏好設定已自動儲存');
+    },
+
+    updateUI() {
+        const db = this.getDB();
+
+        if (this.currentRole === 'command') {
+            const reported = db.safeCount + db.helpCount + db.assistCount + db.trappedCount;
+            document.getElementById('dash-rate').innerText = Math.round((db.safeCount / this.totalStudents) * 100) + '%';
+            document.getElementById('dash-unreported').innerText = Math.max(0, this.totalStudents - reported) + '人';
+            document.getElementById('dash-trapped').innerText = db.trappedCount + '件';
+
+            const completedTasks = db.squadTasks.filter(t => t.done).length;
+            const progress = Math.round((completedTasks / db.squadTasks.length) * 100);
+            const squadStatusEl = document.getElementById('cmd-squad-progress');
+            if(progress === 100) { squadStatusEl.innerHTML = `已完成 <i class="fas fa-chevron-right arrow" style="margin-left:5px;"></i>`; squadStatusEl.style.color = "var(--safe)"; } 
+            else { squadStatusEl.innerHTML = `進度 ${progress}% <i class="fas fa-chevron-right arrow" style="margin-left:5px;"></i>`; squadStatusEl.style.color = "var(--primary)"; }
+            
+            if(document.getElementById('tab-publish-announcement').classList.contains('active')) this.renderAnnounceHistory();
+            if(document.getElementById('tab-trigger-reinforcement').classList.contains('active')) this.renderReinforceHistory();
+        }
+
+        if (this.currentRole === 'squad') {
+            const listEl = document.getElementById('squad-task-list'); listEl.innerHTML = '';
+            db.squadTasks.forEach((task, index) => {
+                const checkedClass = task.done ? 'checked' : '';
+                const icon = task.done ? '<i class="fas fa-check"></i>' : '';
+                const isUrgent = task.isReinforce ? 'color:var(--assist); font-weight:bold;' : '';
+                listEl.innerHTML += `<div class="step-item ${checkedClass}" onclick="app.toggleSquadTask(${index})"><div class="checkbox">${icon}</div><span style="${isUrgent}">${index + 1}. ${task.text}</span></div>`;
+            });
+        }
+
+        const renderAnnounceHtml = (roleTarget) => {
+            const ann = db.announcements.find(a => a.target === 'all' || a.target === roleTarget);
+            if(!ann) return `<div class="list-item"><div class="list-text"><div class="desc">目前無任何公告</div></div></div>`;
+            
+            let tagHTML = '';
+            if(ann.target === 'student') tagHTML = '<span style="color:var(--assist); font-size:10px; border:1px solid var(--assist); padding:2px 4px; border-radius:4px; margin-left:5px;">僅學生可見</span>';
+            if(ann.target === 'squad') tagHTML = '<span style="color:var(--safe); font-size:10px; border:1px solid var(--safe); padding:2px 4px; border-radius:4px; margin-left:5px;">僅小隊可見</span>';
+
+            return `<div class="list-item" onclick="app.showToast('開啟公告詳情')"><div class="list-icon" style="color:var(--primary)"><i class="fas fa-bullhorn"></i></div><div class="list-text"><div class="title">最新公告 ${tagHTML}</div><div class="desc" style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:230px;">${ann.time} ${ann.text}</div></div><i class="fas fa-chevron-right arrow"></i></div>`;
+        };
+
+        if (this.currentRole === 'student') document.getElementById('student-announcement-box').innerHTML = renderAnnounceHtml('student');
+        if (this.currentRole === 'squad') document.getElementById('squad-announcement-box').innerHTML = renderAnnounceHtml('squad');
+    },
+
+    showToast(msg) {
+        const toast = document.getElementById('toast');
+        toast.innerText = msg; toast.style.display = 'block';
+        clearTimeout(this.toastTimeout);
+        this.toastTimeout = setTimeout(() => toast.style.display = 'none', 2000);
+    }
+};
+
+app.init();
+</script>
+</body>
+</html>
